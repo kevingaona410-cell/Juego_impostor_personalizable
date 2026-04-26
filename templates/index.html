@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>El Impostor — Juego de Frases</title>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --bg: #0a0a0f;
+      --surface: #12121a;
+      --surface2: #1c1c28;
+      --accent: #ff3c5f;
+      --accent2: #7b2fff;
+      --gold: #f5c542;
+      --text: #e8e8f0;
+      --muted: #6b6b80;
+      --green: #00e5a0;
+      --border: rgba(255,255,255,0.07);
+      --glow: rgba(255,60,95,0.25);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Space Mono', monospace;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      overflow-x: hidden;
+    }
+
+    /* Animated background noise */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    body::after {
+      content: '';
+      position: fixed;
+      top: -40%;
+      left: -20%;
+      width: 80vw;
+      height: 80vw;
+      background: radial-gradient(circle, rgba(123,47,255,0.08) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+      animation: drift 12s ease-in-out infinite alternate;
+    }
+
+    @keyframes drift {
+      from { transform: translate(0,0) scale(1); }
+      to   { transform: translate(15vw, 8vh) scale(1.1); }
+    }
+
+    /* ===== HEADER ===== */
+    .header {
+      text-align: center;
+      margin-bottom: 40px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .header h1 {
+      font-family: 'Syne', sans-serif;
+      font-weight: 800;
+      font-size: clamp(2.4rem, 6vw, 4rem);
+      letter-spacing: -1px;
+      line-height: 1;
+    }
+
+    .header h1 .word-el   { color: var(--text); }
+    .header h1 .word-imp  { color: var(--accent); position: relative; }
+    .header h1 .word-imp::after {
+      content: '';
+      position: absolute;
+      left: 0; bottom: -4px;
+      width: 100%; height: 3px;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent);
+    }
+
+    .header p {
+      margin-top: 12px;
+      color: var(--muted);
+      font-size: 0.75rem;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+    }
+
+    /* ===== CARD ===== */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px;
+      width: 100%;
+      max-width: 480px;
+      position: relative;
+      z-index: 1;
+      box-shadow: 0 0 0 1px var(--border), 0 20px 60px rgba(0,0,0,0.5);
+    }
+
+    .card + .card { margin-top: 20px; }
+
+    .card-label {
+      font-size: 0.65rem;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .card-label::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    /* ===== FORM ===== */
+    .field { margin-bottom: 16px; }
+
+    label {
+      display: block;
+      font-size: 0.7rem;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 16px;
+      color: var(--text);
+      font-family: 'Space Mono', monospace;
+      font-size: 0.9rem;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    input[type="text"]:focus {
+      border-color: var(--accent2);
+      box-shadow: 0 0 0 3px rgba(123,47,255,0.2);
+    }
+
+    input[type="text"]::placeholder { color: var(--muted); }
+
+    /* ===== BUTTONS ===== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 13px 24px;
+      border-radius: 8px;
+      font-family: 'Syne', sans-serif;
+      font-weight: 700;
+      font-size: 0.9rem;
+      letter-spacing: 0.5px;
+      cursor: pointer;
+      border: none;
+      transition: transform 0.15s, box-shadow 0.15s, opacity 0.2s;
+    }
+
+    .btn:active { transform: scale(0.97); }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      width: 100%;
+      box-shadow: 0 4px 20px rgba(255,60,95,0.35);
+    }
+    .btn-primary:hover { box-shadow: 0 4px 28px rgba(255,60,95,0.55); }
+
+    .btn-secondary {
+      background: var(--surface2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      width: 100%;
+    }
+    .btn-secondary:hover { border-color: var(--muted); }
+
+    .btn-start {
+      background: linear-gradient(135deg, var(--accent2), var(--accent));
+      color: #fff;
+      width: 100%;
+      box-shadow: 0 4px 24px rgba(123,47,255,0.4);
+      font-size: 1rem;
+      padding: 16px;
+    }
+    .btn-start:hover { box-shadow: 0 6px 32px rgba(123,47,255,0.6); }
+
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important; box-shadow: none !important; }
+
+    /* ===== PLAYERS LIST ===== */
+    .players-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+
+    .players-list::-webkit-scrollbar { width: 4px; }
+    .players-list::-webkit-scrollbar-track { background: transparent; }
+    .players-list::-webkit-scrollbar-thumb { background: var(--surface2); border-radius: 4px; }
+
+    .player-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--surface2);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.85rem;
+      animation: slide-in 0.25s ease;
+    }
+
+    @keyframes slide-in {
+      from { opacity: 0; transform: translateX(-10px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+
+    .player-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 6px var(--green);
+      flex-shrink: 0;
+    }
+
+    .players-empty {
+      color: var(--muted);
+      font-size: 0.8rem;
+      text-align: center;
+      padding: 20px 0;
+    }
+
+    /* ===== ROLE REVEAL ===== */
+    #role-screen {
+      text-align: center;
+    }
+
+    .role-badge {
+      display: inline-block;
+      font-family: 'Syne', sans-serif;
+      font-weight: 800;
+      font-size: clamp(1.6rem, 5vw, 2.4rem);
+      padding: 12px 32px;
+      border-radius: 12px;
+      margin: 16px 0;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+
+    .role-badge.impostor {
+      background: rgba(255,60,95,0.15);
+      color: var(--accent);
+      border: 2px solid var(--accent);
+      box-shadow: 0 0 30px rgba(255,60,95,0.25);
+      animation: pulse-red 2s ease-in-out infinite;
+    }
+
+    .role-badge.jugador {
+      background: rgba(0,229,160,0.12);
+      color: var(--green);
+      border: 2px solid var(--green);
+      box-shadow: 0 0 30px rgba(0,229,160,0.2);
+    }
+
+    .role-badge.espectador {
+      background: rgba(245,197,66,0.12);
+      color: var(--gold);
+      border: 2px solid var(--gold);
+      box-shadow: 0 0 30px rgba(245,197,66,0.2);
+    }
+
+    @keyframes pulse-red {
+      0%,100% { box-shadow: 0 0 30px rgba(255,60,95,0.25); }
+      50%      { box-shadow: 0 0 50px rgba(255,60,95,0.6); }
+    }
+
+    .role-message {
+      background: var(--surface2);
+      border-radius: 10px;
+      padding: 20px;
+      font-size: 0.9rem;
+      line-height: 1.7;
+      color: var(--text);
+      border: 1px solid var(--border);
+      margin: 16px 0;
+    }
+
+    .role-message strong {
+      color: var(--gold);
+    }
+
+    /* ===== TOAST / ERROR ===== */
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: var(--accent);
+      color: #fff;
+      font-family: 'Space Mono', monospace;
+      font-size: 0.8rem;
+      padding: 12px 20px;
+      border-radius: 8px;
+      z-index: 100;
+      transition: transform 0.3s ease;
+      max-width: 340px;
+      text-align: center;
+      box-shadow: 0 6px 24px rgba(255,60,95,0.4);
+    }
+
+    #toast.show { transform: translateX(-50%) translateY(0); }
+
+    /* ===== STATUS BADGE ===== */
+    .status-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-bottom: 20px;
+      letter-spacing: 1px;
+    }
+
+    .status-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .status-dot.connected { background: var(--green); box-shadow: 0 0 5px var(--green); }
+
+    /* ===== COUNT BADGE ===== */
+    .count-badge {
+      display: inline-block;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 2px 10px;
+      font-size: 0.7rem;
+      color: var(--muted);
+      margin-left: 8px;
+      vertical-align: middle;
+    }
+
+    /* ===== SECTIONS ===== */
+    .section { display: none; }
+    .section.active { display: block; }
+
+    /* ===== DIVIDER ===== */
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 20px 0;
+    }
+
+    /* ===== ICON ===== */
+    .icon { font-size: 1.2em; }
+
+    /* ===== WAITING ANIM ===== */
+    .waiting {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 0.75rem;
+      letter-spacing: 1px;
+    }
+    .waiting span {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--muted);
+      animation: bounce 1.2s ease-in-out infinite;
+    }
+    .waiting span:nth-child(2) { animation-delay: 0.2s; }
+    .waiting span:nth-child(3) { animation-delay: 0.4s; }
+
+    @keyframes bounce {
+      0%,80%,100% { transform: scale(0.6); opacity: 0.4; }
+      40%          { transform: scale(1);   opacity: 1; }
+    }
+
+    @media (max-width: 520px) {
+      .card { padding: 24px 20px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <h1>
+      <span class="word-el">EL </span><span class="word-imp">IMPOSTOR</span>
+    </h1>
+    <p>Juego de frases secretas</p>
+  </div>
+
+  <!-- ===== REGISTRO ===== -->
+  <div id="registro-section" class="card section active">
+    <div class="status-row">
+      <div class="status-dot" id="status-dot"></div>
+      <span id="status-text">CONECTANDO...</span>
+    </div>
+    <div class="card-label">Unirse a la partida</div>
+
+    <div class="field">
+      <label for="input-nombre">Tu nombre</label>
+      <input type="text" id="input-nombre" placeholder="Ej: Martina" maxlength="24" autocomplete="off"/>
+    </div>
+    <div class="field">
+      <label for="input-frase">Tu Palabra o frase secreta</label>
+      <input type="text" id="input-frase" placeholder="Ej: El sol de medianoche, Ej: Plato" maxlength="80" autocomplete="off"/>
+    </div>
+
+    <button class="btn btn-primary" id="btn-registrar">
+      <span class="icon">⚡</span> Unirse
+    </button>
+  </div>
+
+  <!-- ===== SALA DE ESPERA ===== -->
+  <div id="espera-section" class="card section">
+    <div class="card-label">http://192.168.100.81:5000
+      Jugadores en sala
+      <span class="count-badge" id="players-count">0</span>
+    </div>
+
+    <ul class="players-list" id="players-list">
+      <li class="players-empty">Esperando jugadores...</li>
+    </ul>
+
+    <div class="divider"></div>
+
+    <div class="waiting" id="waiting-msg">
+      <span></span><span></span><span></span>
+      <span style="width:auto;height:auto;background:transparent;font-size:0.75rem;animation:none;">
+        Esperando que el anfitrión inicie...
+      </span>
+    </div>
+
+    <div id="start-area" style="display:none; margin-top:16px;">
+      <button class="btn btn-start" id="btn-iniciar">
+        <span class="icon">🎮</span> Iniciar Juego
+      </button>
+      <p style="text-align:center;font-size:0.7rem;color:var(--muted);margin-top:10px;letter-spacing:1px;">
+        MÍNIMO 3 JUGADORES
+      </p>
+    </div>
+  </div>
+
+  <!-- ===== ROL ===== -->
+  <div id="rol-section" class="card section" id="role-screen">
+    <div class="card-label">Tu rol esta ronda</div>
+    <div style="text-align:center; padding: 8px 0 16px;">
+      <div class="role-badge" id="role-badge">—</div>
+      <div class="role-message" id="role-message">...</div>
+    </div>
+    <button class="btn btn-secondary" id="btn-nueva-ronda">
+      <span class="icon">🔄</span> Nueva ronda
+    </button>
+  </div>
+
+  <!-- ===== TOAST ===== -->
+  <div id="toast"></div>
+<script>
+    const socket = io();
+
+    let miNombre = '';
+    let soyAnfitrion = false;
+
+    // Referencias a los elementos del DOM
+    const sRegistro    = document.getElementById('registro-section');
+    const sEspera      = document.getElementById('espera-section');
+    const sRol         = document.getElementById('rol-section');
+    const statusDot    = document.getElementById('status-dot');
+    const statusText   = document.getElementById('status-text');
+    const playersList  = document.getElementById('players-list');
+    const playersCount = document.getElementById('players-count');
+    const startArea    = document.getElementById('start-area');
+    const waitingMsg   = document.getElementById('waiting-msg');
+    const roleBadge    = document.getElementById('role-badge');
+    const roleMessage  = document.getElementById('role-message');
+    const btnNuevaRonda = document.getElementById('btn-nueva-ronda');
+
+    // Función para cambiar de sección visualmente
+    function showSection(id) {
+        [sRegistro, sEspera, sRol].forEach(s => s.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+    }
+
+    function showToast(msg) {
+        const t = document.getElementById('toast');
+        t.textContent = msg;
+        t.classList.add('show');
+        setTimeout(() => t.classList.remove('show'), 3200);
+    }
+
+    // --- EVENTOS DE CONEXIÓN ---
+    socket.on('connect', () => {
+        statusDot.classList.add('connected');
+        statusText.textContent = 'CONECTADO';
+    });
+
+    // El servidor nos avisa directamente si somos el jefe
+    socket.on('asignar_anfitrion', () => {
+        soyAnfitrion = true;
+        actualizarUIAnfitrion();
+    });
+
+    socket.on('jugadores_actualizados', (data) => {
+        const nombres = data.nombres;
+        playersList.innerHTML = '';
+        playersCount.textContent = nombres.length;
+
+        nombres.forEach(nombre => {
+            const li = document.createElement('li');
+            li.className = 'player-item';
+            li.innerHTML = `<span class="player-dot"></span>${nombre}`;
+            playersList.appendChild(li);
+        });
+
+        actualizarUIAnfitrion();
+    });
+
+    function actualizarUIAnfitrion() {
+        if (soyAnfitrion) {
+            startArea.style.display = 'block';
+            waitingMsg.style.display = 'none';
+            if (btnNuevaRonda) btnNuevaRonda.style.display = 'inline-flex';
+        } else {
+            startArea.style.display = 'none';
+            waitingMsg.style.display = 'flex';
+            if (btnNuevaRonda) btnNuevaRonda.style.display = 'none';
+        }
+    }
+
+    // --- LÓGICA DE JUEGO ---
+
+    // 1. Registro inicial
+    document.getElementById('btn-registrar').addEventListener('click', () => {
+        const nombre = document.getElementById('input-nombre').value.trim();
+        const frase  = document.getElementById('input-frase').value.trim();
+
+        if (!nombre || !frase) {
+            showToast('⚠ Completá tu nombre y tu frase.');
+            return;
+        }
+
+        miNombre = nombre;
+        socket.emit('registrar_jugador', { nombre, frase });
+        showSection('espera-section');
+    });
+
+    // 2. Iniciar partida (Solo Anfitrión)
+    document.getElementById('btn-iniciar').addEventListener('click', () => {
+        socket.emit('iniciar_juego');
+    });
+
+    // 3. Recibir Roles
+    socket.on('recibir_rol', ({ rol, mensaje }) => {
+        roleBadge.className = 'role-badge ' + rol;
+        const rolLabels = {
+            impostor: '🕵️ IMPOSTOR',
+            jugador: '🔍 JUGADOR',
+            espectador: '👁 ESPECTADOR'
+        };
+        roleBadge.textContent = rolLabels[rol] || rol.toUpperCase();
+
+        // Formateo de negritas para el mensaje
+        let msgFormateado = mensaje.replace(/(frase secreta es: )(.+)/, '$1<strong>$2</strong>');
+        msgFormateado = msgFormateado.replace(/(impostor es: )(.+?)(\.)/, '$1<strong>$2</strong>$3');
+        roleMessage.innerHTML = msgFormateado;
+
+        showSection('rol-section');
+    });
+
+    // --- NUEVA RONDA ---
+
+    // El anfitrión solicita nueva ronda
+    if (btnNuevaRonda) {
+        btnNuevaRonda.addEventListener('click', () => {
+            socket.emit('solicitar_nueva_ronda');
+        });
+    }
+
+    // Todos reciben la orden de volver a espera y cambiar frase
+    socket.on('ir_a_nueva_frase', () => {
+        const nuevaFrase = prompt("Nueva Ronda: Ingresá tu nueva palabra o frase secreta:");
+        if (nuevaFrase && nuevaFrase.trim() !== "") {
+            socket.emit('actualizar_frase', { frase: nuevaFrase.trim() });
+        }
+        showSection('espera-section');
+    });
+
+    socket.on('error', ({ mensaje }) => {
+        showToast('⚠ ' + mensaje);
+    });
+</script>
+</body>
+</html>
